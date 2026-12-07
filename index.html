@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>بیسیم مستقیم</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        body { font-family: sans-serif; background: #111; color: #eee; text-align: center; margin: 0; padding: 20px; }
+        .container { max-width: 400px; margin: auto; background: #222; padding: 20px; border-radius: 15px; }
+        input { width: 80%; padding: 10px; margin: 10px 0; border-radius: 5px; border: none; text-align: center; font-size: 18px; }
+        button { width: 85%; padding: 12px; background: #4f46e5; color: white; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; }
+        .hidden { display: none; }
+        video, canvas { width: 100%; border-radius: 10px; margin-top: 10px; background: #000; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>بیسیم آنلاین 🎙️</h2>
+    <div id="setup">
+        <input type="text" id="roomIdInput" placeholder="کد اتاق را وارد کنید" maxlength="4">
+        <button onclick="connect()">اتصال سریع</button>
+    </div>
+
+    <div id="roomView" class="hidden">
+        <p id="status">در حال اتصال...</p>
+        <video id="localVideo" autoplay muted playsinline></video>
+        <canvas id="remoteCanvas" class="hidden"></canvas>
+        <button id="toggleBtn" onclick="toggleCam()" style="background:#ef4444; margin-top:10px;">روشن کردن دوربین</button>
+    </div>
+</div>
+
+<script>
+    let socket = io();
+    let roomId = null;
+    let isCamOn = false;
+
+    function connect() {
+        const input = document.getElementById('roomIdInput').value.trim();
+        if (input.length < 1) return alert("کد را وارد کن!");
+        
+        roomId = input;
+        socket.emit('join-room', roomId);
+
+        document.getElementById('setup').classList.add('hidden');
+        document.getElementById('roomView').classList.remove('hidden');
+        
+        startMedia();
+    }
+
+    async function startMedia() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio: true });
+            document.getElementById('localVideo').srcObject = stream;
+            document.getElementById('status').innerText = "اتصال برقرار شد ✅";
+        } catch (e) {
+            document.getElementById('status').innerText = "خطا در دوربین!";
+        }
+    }
+
+    function toggleCam() {
+        isCamOn = !isCamOn;
+        const btn = document.getElementById('toggleBtn');
+        if (!isCamOn) {
+            btn.innerText = "روشن کردن دوربین";
+            btn.style.background = "#ef4444";
+            return;
+        }
+        
+        btn.innerText = "خاموش کردن دوربین";
+        btn.style.background = "#333";
+
+        const video = document.getElementById('localVideo');
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        setInterval(() => {
+            if (!roomId || !isCamOn) return;
+            canvas.width = 320;
+            canvas.height = 240;
+            ctx.drawImage(video, 0, 0, 320, 240);
+            const frame = canvas.toDataURL('image/webp', 0.3);
+            socket.emit('video-frame', { roomId, frame });
+        }, 250);
+    }
+
+    socket.on('video-frame', (data) => {
+        const canvas = document.getElementById('remoteCanvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        img.onload = () => {
+            canvas.classList.remove('hidden');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+        };
+        img.src = data.frame;
+    });
+</script>
+</body>
+</html>
